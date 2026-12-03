@@ -4,7 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>CCR Enablement Quiz</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.5/peerjs.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.4/dist/confetti.browser.min.js"></script>
 <style>
@@ -83,7 +84,9 @@ h1 { text-align: center; font-size: 2.8rem; background: linear-gradient(90deg, v
 .progress-bar { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent2)); width: 0%; transition: width 0.4s; }
 .final-standings { text-align: center; padding: 40px 20px; animation: fadeIn 0.8s; }
 .final-standings h1 { font-size: 3.5rem; margin-bottom: 10px; }
+.final-standings .winner { font-size: 2.2rem; color: gold; margin: 20px 0; text-shadow: 0 0 20px gold; }
 .mute-btn { position: fixed; top: 15px; right: 15px; z-index: 1000; background: rgba(0,0,0,0.6); border: 2px solid var(--accent); color: white; border-radius: 50%; width: 50px; height: 50px; font-size: 1.4rem; cursor: pointer; }
+.interjection { background: linear-gradient(90deg, #ff00aa, #00f0ff); color: white; padding: 8px 16px; border-radius: 20px; display: inline-block; font-weight: bold; margin-bottom: 10px; }
 @media (max-width: 600px) {
   .options { grid-template-columns: 1fr; }
   h1 { font-size: 2rem; }
@@ -97,27 +100,26 @@ h1 { text-align: center; font-size: 2.8rem; background: linear-gradient(90deg, v
   <h1>CCR Enablement Quiz</h1>
   <p class="subtitle">Services Enablement Workshop • 1–3 December 2026</p>
 
-  <!-- Start Screen -->
   <div id="start-screen" class="screen active">
     <div style="text-align:center;">
       <button class="btn" onclick="becomeHost()">🎮 Host the Quiz</button>
       <button class="btn secondary" onclick="showJoin()">👥 Join a Quiz</button>
     </div>
     <div id="join-form" style="display:none; text-align:center; margin-top:30px;">
-      <input id="room-input" placeholder="Room code (or scan QR)" style="padding:12px 20px; font-size:1.1rem; border-radius:50px; border:none; width:250px; margin:10px;">
+      <input id="room-input" placeholder="Room code" style="padding:12px 20px; font-size:1.1rem; border-radius:50px; border:none; width:250px; margin:10px;">
       <input id="name-input" placeholder="Your fun name" style="padding:12px 20px; font-size:1.1rem; border-radius:50px; border:none; width:250px; margin:10px;">
       <br>
       <button class="btn" onclick="joinRoom()">Join Now</button>
+      <p id="join-status" style="margin-top:15px; color:#00f0ff;"></p>
     </div>
   </div>
 
-  <!-- Host Screen -->
   <div id="host-screen" class="screen">
     <div class="controls">
       <h2>Host Controls</h2>
       <p>Room: <strong id="room-code"></strong></p>
       <div id="qrcode"></div>
-      <p>Share the QR or link so friends can join from any device!</p>
+      <p>Share the QR or room code. Works on Android, iOS, and desktop!</p>
       <div class="player-list" id="player-list">Waiting for players...</div>
       <div id="host-leaderboard" class="leaderboard" style="display:none; text-align:left; margin-top:15px;"></div>
       <button class="btn" id="start-btn" onclick="startQuiz()" disabled>Start Quiz</button>
@@ -127,7 +129,6 @@ h1 { text-align: center; font-size: 2.8rem; background: linear-gradient(90deg, v
     <div id="host-question" style="display:none;"></div>
   </div>
 
-  <!-- Player Screen -->
   <div id="player-screen" class="screen">
     <div id="waiting" style="text-align:center;">
       <h2>Waiting for host to start...</h2>
@@ -145,39 +146,47 @@ h1 { text-align: center; font-size: 2.8rem; background: linear-gradient(90deg, v
 </div>
 
 <script>
+// ============ PASTE YOUR FIREBASE CONFIG HERE ============
+  const firebaseConfig = {
+    apiKey: "AIzaSyDi_ULHW7BZXGMfe_V4EnCZK6yWVKk1prI",
+    authDomain: "ccr-quiz.firebaseapp.com",
+    databaseURL: "https://ccr-quiz-default-rtdb.europe-west1.firebasedatabase.app",
+    projectId: "ccr-quiz",
+    storageBucket: "ccr-quiz.firebasestorage.app",
+    messagingSenderId: "168158027205",
+    appId: "1:168158027205:web:37c63d5fca472a2d973fac",
+    measurementId: "G-JERJ6QQFN8"
+  };
+// ==========================================================
+
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+
 const questions = [
-  // Round 1
   {q: "In new CCR, what does a legacy deal become?", opts: ["A. A Mandate in Conflict Management", "B. A Matter, linked to a Project", "C. A Project, of type Deal", "D. An Engagement record"], ans: "C"},
   {q: "What is the deal team called in new CCR?", opts: ["A. Deal Members", "B. Project Employees", "C. Insiders", "D. Wall-crossed users"], ans: "B"},
   {q: "Side designation (Public, Private, Above the Wall) is…", opts: ["A. Set per project, and temporary", "B. Another name for insider status", "C. Set by whoever approves the wall crossing", "D. A permanent employee attribute"], ans: "D"},
   {q: "What replaced check-in and check-out?", opts: ["A. Edit together, with updated flags and change history", "B. Comparing version snapshots", "C. A nightly lock per office", "D. Draft and publish on every project"], ans: "A"},
   {q: "An existing client is moving to new CCR. Which word do we use with them?", opts: ["A. Transfer", "B. Re-platform", "C. Migration", "D. Upgrade"], ans: "D"},
-  // Round 2
   {q: "Where do watch and restricted lists live now?", opts: ["A. In the Entity Catalog Service", "B. In the Compliance List Service", "C. Inside each CCR Project", "D. In PAD"], ans: "B"},
   {q: "On a new Project, what moves entries on and off the watch and restricted lists?", opts: ["A. The Project's stage, set per project type", "B. Each wall-crossing approval", "C. An email to the control room", "D. A nightly batch from PAD"], ans: "A"},
   {q: "Project Nightingale, sell-side M&A: when is the issuer on the restricted list?", opts: ["A. From pitch to signing", "B. During due diligence only", "C. From announcement to close, plus 14 days", "D. From mandate to announcement"], ans: "C"},
   {q: "Client: \"Will our upgraded deals update the lists automatically?\"", opts: ["A. Only for deals already announced", "B. No. Upgraded Projects keep their entries, managed by hand", "C. Yes, from day one", "D. Yes, once the stages are re-mapped"], ans: "B"},
   {q: "A project type is published and live. How do you change it?", opts: ["A. Check it out, edit, check it in", "B. Create a draft, then publish a new version", "C. Raise a config change with R&D", "D. Edit it in place; live Projects update"], ans: "B"},
-  // Interjection 1
   {q: "What's the secret ingredient for surviving a compliance workshop?", opts: ["A. Endless coffee and snacks", "B. Perfect audit trails and clear lists", "C. Ignoring the wall crossings", "D. Blaming the legacy system forever"], ans: "B", interjection: true},
-  // Round 3
   {q: "Conflict Management is \"Always on. Not always alerting.\" What raises a new event?", opts: ["A. An officer re-running the check", "B. Every stage change on the Project", "C. Only new or materially changed data", "D. A nightly re-run of every search"], ans: "C"},
   {q: "What are the two outcomes when reviewing a match?", opts: ["A. Approved or Rejected", "B. True match or False positive", "C. Conflict or Not in Conflict", "D. Escalate or Clear"], ans: "C"},
   {q: "An officer marks a match as Conflict. What opens?", opts: ["A. A disclosure letter", "B. A new Case Manager case", "C. A wall-crossing request", "D. Propose Mitigation"], ans: "D"},
   {q: "How far does conflict detection reach?", opts: ["A. The legal entity on the Project", "B. The officer's own office", "C. Always firm-wide; result visibility can be scoped by office", "D. Whatever the project type sets"], ans: "C"},
   {q: "Client: \"Can it fuzzy-match our 2,000-name counterparty spreadsheet?\"", opts: ["A. Yes, with bring-your-own-data", "B. Yes, through Entity Catalog", "C. Yes, from Q1 2027", "D. No. Matching is on exact names and identifiers"], ans: "D"},
-  // Round 4
   {q: "Who actually blocks a trade in a restricted name?", opts: ["A. CCR, at order entry", "B. Pre-clearance, trading and surveillance systems", "C. The control room officer, by hand", "D. Conflict Management"], ans: "B"},
   {q: "Client: \"Does it plug straight into Salesforce?\"", opts: ["A. Yes, out of the box", "B. Yes, through Entity Catalog", "C. Not yet. Integrations run through the CCR API; note their CRM for Product", "D. Only through DealCloud"], ans: "C"},
   {q: "When are CCR and Conflict Management GA in sandbox, with Lists and Entity Catalog?", opts: ["A. 2 December", "B. 14 January", "C. 27 January", "D. 16 December"], ans: "D"},
-  // Interjection 2
   {q: "If the deal team formed a band, what would be their name?", opts: ["A. The Wall Crossers", "B. Restricted List Legends", "C. MNPI Rockstars", "D. Project Employees Unplugged"], ans: "A", interjection: true},
   {q: "When does the published CCR API reach sandbox?", opts: ["A. 27 January 2027", "B. 24 February 2027", "C. 16 December 2026", "D. 19 January 2027"], ans: "A"},
   {q: "Mitigations recorded in Conflict Management at release…", opts: ["A. Don't yet trigger Control Room actions automatically", "B. Send a disclosure letter to the client", "C. Automatically update the restricted list", "D. Create a case in Case Manager"], ans: "A"},
-  // Round 5
   {q: "How is CCR priced?", opts: ["A. Per user", "B. Per list entry", "C. By deal band, not by user", "D. By number of offices"], ans: "C"},
   {q: "Which new clients kick off first on new CCR, in mid to late January?", opts: ["A. Vanguard, BCI and Pendal Group", "B. U.S. Bank, ANZ and Commerzbank", "C. Chardan, Absa and NatWest", "D. State Street, T. Rowe Price and BNY Mellon"], ans: "A"},
-  // Interjection 3
   {q: "What's the real MVP of the new CCR upgrade?", opts: ["A. Automated stage-driven lists", "B. Manual overrides that never die", "C. Fuzzy matching in 2027 dreams", "D. Nightly batch jobs from PAD"], ans: "A", interjection: true},
   {q: "Insider lists export to which standard?", opts: ["A. FINRA Rule 3210", "B. MiFID II Article 16", "C. SEC Rule 204A-1", "D. EU MAR Article 18"], ans: "D"},
   {q: "In the implementation playbook, who deploys the site from the run-book?", opts: ["A. R&D", "B. CSS", "C. PS", "D. Product"], ans: "B"},
@@ -185,38 +194,48 @@ const questions = [
 ];
 
 let isHost = false;
-let peer, connections = {}, players = {}, currentQ = -1, myName = "", myConn;
+let roomId = null;
+let myName = "";
+let myId = null;
+let currentQ = -1;
+let answerRevealed = false;
+let players = {};
 
 function show(id) {
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
   document.getElementById(id).classList.add('active');
 }
 
+function generateRoomId() {
+  return Math.random().toString(36).substring(2, 8).toUpperCase();
+}
+
 function becomeHost() {
   isHost = true;
-  peer = new Peer({
-    debug: 1,
-    config: {
-      iceServers: [
-        { urls: 'stun:stun.l.google.com:19302' },
-        { urls: 'stun:stun1.l.google.com:19302' },
-        { urls: 'stun:stun2.l.google.com:19302' }
-      ]
-    }
+  roomId = generateRoomId();
+  myId = 'host';
+  document.getElementById('room-code').textContent = roomId;
+  const url = window.location.origin + window.location.pathname + '?room=' + roomId;
+  new QRCode(document.getElementById('qrcode'), { text: url, width: 200, height: 200 });
+  show('host-screen');
+
+  // Initialize room
+  db.ref('rooms/' + roomId).set({
+    currentQ: -1,
+    answerRevealed: false,
+    ended: false,
+    players: {}
   });
-  peer.on('open', id => {
-    document.getElementById('room-code').textContent = id;
-    const url = window.location.origin + window.location.pathname + '?room=' + id;
-    new QRCode(document.getElementById('qrcode'), { text: url, width: 200, height: 200 });
-    show('host-screen');
-    setTimeout(startTheme, 300);
+
+  // Listen for players
+  db.ref('rooms/' + roomId + '/players').on('value', snap => {
+    players = snap.val() || {};
+    updatePlayerList();
+    const hasPlayers = Object.keys(players).length > 0;
+    document.getElementById('start-btn').disabled = !hasPlayers;
   });
-  peer.on('error', err => console.error('Host peer error', err));
-  peer.on('connection', conn => {
-    connections[conn.peer] = conn;
-    conn.on('data', data => handlePlayerData(conn.peer, data));
-    conn.on('close', () => { delete connections[conn.peer]; delete players[conn.peer]; updatePlayerList(); });
-  });
+
+  setTimeout(startTheme, 300);
 }
 
 function showJoin() {
@@ -226,125 +245,115 @@ function showJoin() {
 }
 
 function joinRoom() {
-  const room = document.getElementById('room-input').value.trim();
+  roomId = document.getElementById('room-input').value.trim().toUpperCase();
   myName = document.getElementById('name-input').value.trim() || "Anonymous Insider";
-  if (!room) return alert("Enter room code");
+  if (!roomId) return alert("Enter room code");
 
-  const status = document.getElementById('join-status') || (() => {
-    const el = document.createElement('p');
-    el.id = 'join-status';
-    el.style.cssText = 'text-align:center; margin-top:15px; color:#00f0ff;';
-    document.getElementById('join-form').appendChild(el);
-    return el;
-  })();
-  status.textContent = 'Connecting…';
+  const status = document.getElementById('join-status');
+  status.textContent = 'Joining…';
 
-  // More reliable PeerJS config for mobile/Android
-  peer = new Peer({
-    debug: 1,
-    config: {
-      iceServers: [
-        { urls: 'stun:stun.l.google.com:19302' },
-        { urls: 'stun:stun1.l.google.com:19302' },
-        { urls: 'stun:stun2.l.google.com:19302' }
-      ]
+  myId = 'p_' + Math.random().toString(36).substring(2, 10);
+
+  db.ref('rooms/' + roomId).once('value').then(snap => {
+    if (!snap.exists()) {
+      status.textContent = 'Room not found. Check the code.';
+      return;
+    }
+    // Join
+    db.ref('rooms/' + roomId + '/players/' + myId).set({
+      name: myName,
+      score: 0,
+      answered: false
+    });
+    status.textContent = 'Joined!';
+    show('player-screen');
+    listenAsPlayer();
+    setTimeout(startTheme, 500);
+  }).catch(err => {
+    status.textContent = 'Connection error. Try again.';
+    console.error(err);
+  });
+}
+
+function listenAsPlayer() {
+  db.ref('rooms/' + roomId).on('value', snap => {
+    const data = snap.val();
+    if (!data) return;
+    if (data.ended) {
+      showFinalStandings(data.players || {});
+      return;
+    }
+    if (data.currentQ !== currentQ || data.answerRevealed !== answerRevealed) {
+      currentQ = data.currentQ;
+      answerRevealed = data.answerRevealed;
+      if (currentQ >= 0) showQuestionToPlayer(data);
     }
   });
-
-  peer.on('open', () => {
-    status.textContent = 'Connecting to host…';
-    myConn = peer.connect(room, { reliable: true });
-    myConn.on('open', () => {
-      status.textContent = 'Joined!';
-      myConn.send({ type: 'join', name: myName });
-      show('player-screen');
-      setTimeout(startTheme, 500);
-    });
-    myConn.on('error', err => {
-      status.textContent = 'Connection failed. Try again or use Chrome.';
-      console.error('Conn error', err);
-    });
-    myConn.on('data', handleHostData);
-  });
-
-  peer.on('error', err => {
-    console.error('Peer error', err);
-    status.textContent = 'Could not connect. Check room code or try Chrome on Android.';
-    // Offer retry
-    setTimeout(() => {
-      if (status.textContent.includes('Could not')) {
-        status.innerHTML += '<br><button class="btn" onclick="joinRoom()" style="margin-top:10px;padding:10px 20px;font-size:1rem;">Retry</button>';
-      }
-    }, 1500);
-  });
-
-  // Timeout fallback
-  setTimeout(() => {
-    if (!myConn || myConn.open !== true) {
-      status.textContent = 'Taking too long… Try Chrome browser or check the room code.';
-    }
-  }, 8000);
 }
 
-function handlePlayerData(id, data) {
-  if (data.type === 'join') {
-    players[id] = { name: data.name, score: 0, answered: false };
-    updatePlayerList();
-    document.getElementById('start-btn').disabled = false;
-  }
-  if (data.type === 'answer' && currentQ >= 0) {
-    const correct = data.choice === questions[currentQ].ans;
-    if (correct) players[id].score++;
-    players[id].answered = true;
-    updateHostLeaderboard();
-    // Broadcast feedback
-    broadcast({ type: 'feedback', correct, choice: data.choice, ans: questions[currentQ].ans });
-    checkAllAnswered();
-  }
-}
+function showQuestionToPlayer(data) {
+  if (currentQ < 0 || currentQ >= questions.length) return;
+  const q = questions[currentQ];
+  document.getElementById('waiting').style.display = 'none';
+  document.getElementById('question-area').style.display = 'block';
+  document.getElementById('player-lb').style.display = 'none';
+  document.getElementById('question-text').textContent = q.q;
+  document.getElementById('q-badge').innerHTML = q.interjection ? '<span class="interjection">🎉 RANDOM INTERJECTION!</span>' : '';
+  document.getElementById('progress-bar').style.width = ((currentQ + 1) / questions.length * 100) + '%';
 
-let answerRevealed = false;
-
-function updateHostLeaderboard() {
-  const lb = document.getElementById('host-leaderboard');
-  if (!lb) return;
-  const sorted = Object.values(players).sort((a,b) => b.score - a.score);
-  if (sorted.length === 0) {
-    lb.style.display = 'none';
-    return;
-  }
-  lb.style.display = 'block';
-  let html = '<h3 style="text-align:center; margin-bottom:10px;">Live Leaderboard</h3>';
-  sorted.forEach((p, i) => {
-    const title = getRankTitle(i, sorted.length);
-    html += `<div class="leaderboard-item"><span>${i+1}. ${p.name}</span><span>${p.score} pts<div class="rank-title">${title}</div></span></div>`;
+  const opts = document.getElementById('options');
+  opts.innerHTML = '';
+  q.opts.forEach(opt => {
+    const div = document.createElement('div');
+    div.className = 'option';
+    div.textContent = opt;
+    div.onclick = () => submitAnswer(opt[0], div);
+    opts.appendChild(div);
   });
-  lb.innerHTML = html;
+  document.getElementById('feedback').innerHTML = '';
+
+  if (answerRevealed) revealAnswerToPlayer();
 }
 
-function updatePlayerList() {
-  const list = Object.values(players).map(p => p.name).join(', ') || "Waiting for players...";
-  document.getElementById('player-list').textContent = "Players: " + list;
-  updateHostLeaderboard();
+function submitAnswer(choice, el) {
+  if (!myId || currentQ < 0) return;
+  const correct = choice === questions[currentQ].ans;
+  db.ref('rooms/' + roomId + '/players/' + myId).update({
+    answered: true,
+    lastChoice: choice,
+    score: firebase.database.ServerValue.increment(correct ? 1 : 0)
+  });
+  document.querySelectorAll('.option').forEach(o => o.style.pointerEvents = 'none');
+  el.classList.add('selected');
+}
+
+function revealAnswerToPlayer() {
+  const q = questions[currentQ];
+  document.querySelectorAll('.option').forEach(o => {
+    if (o.textContent.startsWith(q.ans)) o.classList.add('correct');
+  });
+  const fb = document.getElementById('feedback');
+  fb.innerHTML = '<img src="correct.jpg"><h2 style="color:#00ff88">Answer revealed!</h2>';
+  confetti({ particleCount: 100, spread: 60, origin: { y: 0.6 } });
 }
 
 function startQuiz() {
   currentQ = 0;
   answerRevealed = false;
-  showQuestion();
+  db.ref('rooms/' + roomId).update({ currentQ: 0, answerRevealed: false });
+  // Reset answered flags
+  Object.keys(players).forEach(id => {
+    db.ref('rooms/' + roomId + '/players/' + id + '/answered').set(false);
+  });
+  showHostQuestion();
   document.getElementById('start-btn').style.display = 'none';
   document.getElementById('next-btn').style.display = 'inline-block';
   document.getElementById('next-btn').textContent = 'Reveal Answer';
-  startTheme();
 }
 
-function showQuestion() {
+function showHostQuestion() {
   if (currentQ >= questions.length) { endQuiz(); return; }
   const q = questions[currentQ];
-  answerRevealed = false;
-  Object.values(players).forEach(p => p.answered = false);
-  broadcast({ type: 'question', index: currentQ, q: q.q, opts: q.opts, interjection: !!q.interjection, total: questions.length });
-  // Host sees question WITHOUT answer
   let optsHtml = q.opts.map(opt => `<div class="option" style="cursor:default; margin:8px 0;">${opt}</div>`).join('');
   document.getElementById('host-question').style.display = 'block';
   document.getElementById('host-question').innerHTML = `
@@ -358,137 +367,78 @@ function showQuestion() {
 
 function handleNext() {
   if (!answerRevealed) {
-    // Reveal the answer
     const q = questions[currentQ];
     const reveal = document.getElementById('host-answer-reveal');
     if (reveal) {
       reveal.style.display = 'block';
       reveal.textContent = '✓ Correct answer: ' + q.ans;
     }
-    // Highlight on host options
     document.querySelectorAll('#host-question .option').forEach(el => {
       if (el.textContent.startsWith(q.ans)) el.classList.add('correct');
     });
     answerRevealed = true;
+    db.ref('rooms/' + roomId + '/answerRevealed').set(true);
     document.getElementById('next-btn').textContent = 'Next Question';
-    // Also tell players the answer is revealed (they already see their own feedback)
-    broadcast({ type: 'reveal', ans: q.ans });
   } else {
-    // Advance
     currentQ++;
-    if (currentQ < questions.length) showQuestion();
-    else endQuiz();
+    answerRevealed = false;
+    if (currentQ < questions.length) {
+      db.ref('rooms/' + roomId).update({ currentQ, answerRevealed: false });
+      Object.keys(players).forEach(id => {
+        db.ref('rooms/' + roomId + '/players/' + id + '/answered').set(false);
+      });
+      showHostQuestion();
+    } else {
+      endQuiz();
+    }
   }
 }
 
+function updatePlayerList() {
+  const names = Object.values(players).map(p => p.name).join(', ') || "Waiting for players...";
+  document.getElementById('player-list').textContent = "Players: " + names;
+  updateHostLeaderboard();
+}
+
+function updateHostLeaderboard() {
+  const lb = document.getElementById('host-leaderboard');
+  const sorted = Object.values(players).sort((a, b) => (b.score || 0) - (a.score || 0));
+  if (sorted.length === 0) { lb.style.display = 'none'; return; }
+  lb.style.display = 'block';
+  let html = '<h3 style="text-align:center; margin-bottom:10px;">Live Leaderboard</h3>';
+  sorted.forEach((p, i) => {
+    const title = getRankTitle(i, sorted.length);
+    html += `<div class="leaderboard-item"><span>${i+1}. ${p.name}</span><span>${p.score || 0} pts<div class="rank-title">${title}</div></span></div>`;
+  });
+  lb.innerHTML = html;
+}
+
 function endQuiz() {
-  const sorted = Object.values(players).sort((a,b) => b.score - a.score);
-  broadcast({ type: 'end', board: sorted });
-  // Big host standings
-  const hostScreen = document.getElementById('host-screen');
+  const sorted = Object.values(players).sort((a, b) => (b.score || 0) - (a.score || 0));
+  db.ref('rooms/' + roomId).update({ ended: true });
+  showFinalStandings(players, true);
+}
+
+function showFinalStandings(playersObj, isHostScreen = false) {
+  const sorted = Object.values(playersObj).sort((a, b) => (b.score || 0) - (a.score || 0));
+  const target = isHostScreen ? document.getElementById('host-screen') : document.getElementById('player-screen');
   let html = `<div class="final-standings">
     <h1>🏆 FINAL STANDINGS 🏆</h1>
     <p style="font-size:1.4rem; margin-bottom:20px;">That's a wrap on the CCR Enablement Quiz!</p>`;
   if (sorted.length > 0) {
-    html += `<div class="winner">👑 ${sorted[0].name} takes the crown with ${sorted[0].score} points!</div>`;
+    html += `<div class="winner">👑 ${sorted[0].name} takes the crown with ${sorted[0].score || 0} points!</div>`;
   }
   html += '<div class="leaderboard" style="max-width:500px; margin:20px auto;">';
   sorted.forEach((p, i) => {
     const title = getRankTitle(i, sorted.length);
-    html += `<div class="leaderboard-item"><span>${i+1}. ${p.name}</span><span>${p.score} pts<div class="rank-title">${title}</div></span></div>`;
-  });
-  html += '</div><button class="btn" onclick="location.reload()">Host Again</button></div>';
-  hostScreen.innerHTML = html;
-  confetti({ particleCount: 300, spread: 160, origin: { y: 0.4 } });
-  setTimeout(() => confetti({ particleCount: 200, spread: 100, origin: { y: 0.6 } }), 600);
-}
-
-function broadcast(msg) {
-  Object.values(connections).forEach(conn => conn.send(msg));
-}
-
-function checkAllAnswered() {
-  const all = Object.values(players).every(p => p.answered);
-  if (all && Object.keys(players).length > 0) {
-    // Auto advance option, but host controls
-  }
-}
-
-// Player side
-function handleHostData(data) {
-  if (data.type === 'question') {
-    document.getElementById('waiting').style.display = 'none';
-    document.getElementById('question-area').style.display = 'block';
-    document.getElementById('player-lb').style.display = 'none';
-    document.getElementById('question-text').textContent = data.q;
-    document.getElementById('q-badge').innerHTML = data.interjection ? '<span class="interjection">🎉 RANDOM INTERJECTION!</span>' : '';
-    document.getElementById('progress-bar').style.width = ((data.index+1)/data.total*100) + '%';
-    const opts = document.getElementById('options');
-    opts.innerHTML = '';
-    data.opts.forEach((opt, i) => {
-      const div = document.createElement('div');
-      div.className = 'option';
-      div.textContent = opt;
-      div.onclick = () => submitAnswer(opt[0], div);
-      opts.appendChild(div);
-    });
-    document.getElementById('feedback').innerHTML = '';
-  }
-  if (data.type === 'feedback') {
-    const opts = document.querySelectorAll('.option');
-    opts.forEach(o => {
-      if (o.textContent.startsWith(data.ans)) o.classList.add('correct');
-      else if (o.textContent.startsWith(data.choice) && !data.correct) o.classList.add('wrong');
-    });
-    const fb = document.getElementById('feedback');
-    if (data.correct) {
-      fb.innerHTML = '<img src="correct.jpg"><h2 style="color:#00ff88">Correct! 🎉</h2>';
-      confetti({ particleCount: 150, spread: 70, origin: { y: 0.6 } });
-    } else {
-      fb.innerHTML = '<img src="wrong.jpg"><h2 style="color:#ff3366">Not quite...</h2>';
-    }
-  }
-  if (data.type === 'leaderboard') {
-    showPlayerLeaderboard(data.board);
-  }
-  if (data.type === 'end') {
-    const board = data.board || [];
-    const area = document.getElementById('player-screen');
-    let html = `<div class="final-standings">
-      <h1>🏆 FINAL STANDINGS 🏆</h1>
-      <p style="font-size:1.3rem; margin-bottom:15px;">Quiz complete!</p>`;
-    if (board.length > 0) {
-      html += `<div class="winner">👑 ${board[0].name} is the Compliance Champion!</div>`;
-    }
-    html += '<div class="leaderboard" style="max-width:480px; margin:15px auto;">';
-    board.forEach((p, i) => {
-      const title = getRankTitle(i, board.length);
-      html += `<div class="leaderboard-item"><span>${i+1}. ${p.name}</span><span>${p.score} pts<div class="rank-title">${title}</div></span></div>`;
-    });
-    html += '</div></div>';
-    area.innerHTML = html;
-    confetti({ particleCount: 250, spread: 140, origin: { y: 0.5 } });
-  }
-}
-
-function submitAnswer(choice, el) {
-  if (myConn) myConn.send({ type: 'answer', choice, name: myName });
-  document.querySelectorAll('.option').forEach(o => o.style.pointerEvents = 'none');
-  el.classList.add('selected');
-}
-
-function showPlayerLeaderboard(board) {
-  document.getElementById('question-area').style.display = 'none';
-  const lb = document.getElementById('player-lb');
-  lb.style.display = 'block';
-  let html = '<div class="leaderboard"><h2 style="text-align:center">Leaderboard</h2>';
-  board.forEach((p, i) => {
-    const title = getRankTitle(i, board.length);
-    html += `<div class="leaderboard-item"><span>${i+1}. ${p.name}</span><span>${p.score} pts <div class="rank-title">${title}</div></span></div>`;
+    html += `<div class="leaderboard-item"><span>${i+1}. ${p.name}</span><span>${p.score || 0} pts<div class="rank-title">${title}</div></span></div>`;
   });
   html += '</div>';
-  lb.innerHTML = html;
-  if (board[0] && board[0].name === myName) confetti({ particleCount: 200, spread: 100 });
+  if (isHostScreen) html += '<button class="btn" onclick="location.reload()">Host Again</button>';
+  html += '</div>';
+  target.innerHTML = html;
+  confetti({ particleCount: 300, spread: 160, origin: { y: 0.4 } });
+  setTimeout(() => confetti({ particleCount: 200, spread: 100, origin: { y: 0.6 } }), 600);
 }
 
 function getRankTitle(rank, total) {
@@ -500,20 +450,19 @@ function getRankTitle(rank, total) {
   return "Manual override specialist ✋ – You've got this";
 }
 
-// Funky theme tune (Web Audio synthesized)
+// Funky theme
 let audioCtx, muted = false, themeInterval;
 function startTheme() {
   if (audioCtx) return;
   audioCtx = new (window.AudioContext || window.webkitAudioContext)();
   if (audioCtx.state === 'suspended') audioCtx.resume();
   playFunkyLoop();
-  themeInterval = setInterval(playFunkyLoop, 4000); // loop every 4s
+  themeInterval = setInterval(playFunkyLoop, 4000);
 }
 function playFunkyLoop() {
   if (muted || !audioCtx) return;
   const now = audioCtx.currentTime;
-  // Funky bassline
-  const notes = [110, 146.83, 164.81, 196, 164.81, 146.83]; // A2, D3, E3, G3...
+  const notes = [110, 146.83, 164.81, 196, 164.81, 146.83];
   notes.forEach((freq, i) => {
     const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
@@ -526,7 +475,6 @@ function playFunkyLoop() {
     osc.start(now + i * 0.4);
     osc.stop(now + i * 0.4 + 0.35);
   });
-  // Simple kick
   for (let k = 0; k < 4; k++) {
     const kick = audioCtx.createOscillator();
     const kg = audioCtx.createGain();
@@ -546,7 +494,6 @@ function toggleMute() {
   if (!muted && audioCtx) audioCtx.resume();
 }
 
-// Auto-join if room in URL
 window.onload = () => {
   const params = new URLSearchParams(window.location.search);
   if (params.get('room')) showJoin();
