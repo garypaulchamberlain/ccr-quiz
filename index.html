@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CCR Enablement Quiz</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.5/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.4/dist/confetti.browser.min.js"></script>
+<style>
+:root {
+  --bg: #0a0e27;
+  --accent: #00f0ff;
+  --accent2: #ff00aa;
+  --correct: #00ff88;
+  --wrong: #ff3366;
+  --text: #ffffff;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  background: var(--bg) url('bg.jpg') center/cover fixed;
+  background-blend-mode: overlay;
+  color: var(--text);
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+.container { max-width: 900px; margin: 0 auto; padding: 20px; }
+.logo { width: 180px; height: 180px; border-radius: 20px; margin: 20px auto; display: block; box-shadow: 0 0 40px var(--accent); animation: float 3s ease-in-out infinite; }
+@keyframes float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-12px); } }
+h1 { text-align: center; font-size: 2.8rem; background: linear-gradient(90deg, var(--accent), var(--accent2)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; margin-bottom: 10px; }
+.subtitle { text-align: center; opacity: 0.8; margin-bottom: 30px; }
+.screen { display: none; animation: fadeIn 0.5s; }
+.screen.active { display: block; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: none; } }
+.btn {
+  display: inline-block;
+  background: linear-gradient(135deg, var(--accent), #0088ff);
+  color: #000;
+  border: none;
+  padding: 16px 32px;
+  font-size: 1.2rem;
+  font-weight: bold;
+  border-radius: 50px;
+  cursor: pointer;
+  margin: 10px;
+  transition: all 0.2s;
+  box-shadow: 0 4px 20px rgba(0,240,255,0.4);
+}
+.btn:hover { transform: scale(1.05); box-shadow: 0 6px 30px rgba(0,240,255,0.6); }
+.btn:active { transform: scale(0.98); }
+.btn.secondary { background: linear-gradient(135deg, var(--accent2), #aa00ff); color: white; }
+.btn.danger { background: linear-gradient(135deg, var(--wrong), #aa0033); color: white; }
+.options { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin: 30px 0; }
+.option {
+  background: rgba(255,255,255,0.1);
+  border: 2px solid rgba(255,255,255,0.2);
+  border-radius: 16px;
+  padding: 20px;
+  font-size: 1.1rem;
+  cursor: pointer;
+  transition: all 0.2s;
+  text-align: left;
+}
+.option:hover { background: rgba(0,240,255,0.2); border-color: var(--accent); transform: translateY(-4px); }
+.option.selected { border-color: var(--accent); background: rgba(0,240,255,0.3); }
+.option.correct { background: rgba(0,255,136,0.3); border-color: var(--correct); animation: bounce 0.5s; }
+.option.wrong { background: rgba(255,51,102,0.3); border-color: var(--wrong); animation: shake 0.5s; }
+@keyframes bounce { 0%,100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+@keyframes shake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
+.feedback { text-align: center; margin: 20px 0; }
+.feedback img { width: 200px; border-radius: 16px; margin: 10px auto; display: block; animation: pop 0.4s; }
+@keyframes pop { from { transform: scale(0); } to { transform: scale(1); } }
+.leaderboard { background: rgba(0,0,0,0.5); border-radius: 16px; padding: 20px; margin: 20px 0; }
+.leaderboard-item { display: flex; justify-content: space-between; align-items: center; padding: 12px; border-bottom: 1px solid rgba(255,255,255,0.1); font-size: 1.1rem; }
+.leaderboard-item:first-child { font-size: 1.3rem; color: gold; }
+.rank-title { font-style: italic; opacity: 0.9; font-size: 0.95rem; }
+#qrcode { margin: 20px auto; background: white; padding: 10px; border-radius: 12px; width: fit-content; }
+.controls { text-align: center; margin: 20px 0; }
+.player-list { background: rgba(0,0,0,0.4); padding: 15px; border-radius: 12px; margin: 15px 0; max-height: 200px; overflow-y: auto; }
+.question-text { font-size: 1.4rem; margin: 20px 0; line-height: 1.4; text-align: center; }
+.progress { height: 6px; background: rgba(255,255,255,0.2); border-radius: 3px; margin: 10px 0; overflow: hidden; }
+.progress-bar { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent2)); width: 0%; transition: width 0.4s; }
+.interjection { background: linear-gradient(90deg, #ff00aa, #00f0ff); color: white; padding: 8px 16px; border-radius: 20px; display: inline-block; font-weight: bold; margin-bottom: 10px; }
+@media (max-width: 600px) {
+  .options { grid-template-columns: 1fr; }
+  h1 { font-size: 2rem; }
+}
+</style>
+</head>
+<body>
+<div class="container">
+  <img src="logo.jpg" alt="CCR Quiz" class="logo">
+  <h1>CCR Enablement Quiz</h1>
+  <p class="subtitle">Services Enablement Workshop • 1–3 December 2026</p>
+
+  <!-- Start Screen -->
+  <div id="start-screen" class="screen active">
+    <div style="text-align:center;">
+      <button class="btn" onclick="becomeHost()">🎮 Host the Quiz</button>
+      <button class="btn secondary" onclick="showJoin()">👥 Join a Quiz</button>
+    </div>
+    <div id="join-form" style="display:none; text-align:center; margin-top:30px;">
+      <input id="room-input" placeholder="Room code (or scan QR)" style="padding:12px 20px; font-size:1.1rem; border-radius:50px; border:none; width:250px; margin:10px;">
+      <input id="name-input" placeholder="Your fun name" style="padding:12px 20px; font-size:1.1rem; border-radius:50px; border:none; width:250px; margin:10px;">
+      <br>
+      <button class="btn" onclick="joinRoom()">Join Now</button>
+    </div>
+  </div>
+
+  <!-- Host Screen -->
+  <div id="host-screen" class="screen">
+    <div class="controls">
+      <h2>Host Controls</h2>
+      <p>Room: <strong id="room-code"></strong></p>
+      <div id="qrcode"></div>
+      <p>Share the QR or link so friends can join from any device!</p>
+      <div class="player-list" id="player-list">Waiting for players...</div>
+      <button class="btn" id="start-btn" onclick="startQuiz()" disabled>Start Quiz</button>
+      <button class="btn secondary" id="next-btn" onclick="nextQuestion()" style="display:none;">Next Question</button>
+      <button class="btn" id="lb-btn" onclick="showLeaderboard()" style="display:none;">Show Leaderboard</button>
+      <button class="btn danger" onclick="endQuiz()">End Quiz</button>
+    </div>
+    <div id="host-question" style="display:none;"></div>
+  </div>
+
+  <!-- Player Screen -->
+  <div id="player-screen" class="screen">
+    <div id="waiting" style="text-align:center;">
+      <h2>Waiting for host to start...</h2>
+      <p>You're in! Get ready.</p>
+    </div>
+    <div id="question-area" style="display:none;">
+      <div class="progress"><div class="progress-bar" id="progress-bar"></div></div>
+      <div id="q-badge"></div>
+      <div class="question-text" id="question-text"></div>
+      <div class="options" id="options"></div>
+      <div class="feedback" id="feedback"></div>
+    </div>
+    <div id="player-lb" style="display:none;"></div>
+  </div>
+</div>
+
+<script>
+const questions = [
+  // Round 1
+  {q: "In new CCR, what does a legacy deal become?", opts: ["A. A Mandate in Conflict Management", "B. A Matter, linked to a Project", "C. A Project, of type Deal", "D. An Engagement record"], ans: "C"},
+  {q: "What is the deal team called in new CCR?", opts: ["A. Deal Members", "B. Project Employees", "C. Insiders", "D. Wall-crossed users"], ans: "B"},
+  {q: "Side designation (Public, Private, Above the Wall) is…", opts: ["A. Set per project, and temporary", "B. Another name for insider status", "C. Set by whoever approves the wall crossing", "D. A permanent employee attribute"], ans: "D"},
+  {q: "What replaced check-in and check-out?", opts: ["A. Edit together, with updated flags and change history", "B. Comparing version snapshots", "C. A nightly lock per office", "D. Draft and publish on every project"], ans: "A"},
+  {q: "An existing client is moving to new CCR. Which word do we use with them?", opts: ["A. Transfer", "B. Re-platform", "C. Migration", "D. Upgrade"], ans: "D"},
+  // Round 2
+  {q: "Where do watch and restricted lists live now?", opts: ["A. In the Entity Catalog Service", "B. In the Compliance List Service", "C. Inside each CCR Project", "D. In PAD"], ans: "B"},
+  {q: "On a new Project, what moves entries on and off the watch and restricted lists?", opts: ["A. The Project's stage, set per project type", "B. Each wall-crossing approval", "C. An email to the control room", "D. A nightly batch from PAD"], ans: "A"},
+  {q: "Project Nightingale, sell-side M&A: when is the issuer on the restricted list?", opts: ["A. From pitch to signing", "B. During due diligence only", "C. From announcement to close, plus 14 days", "D. From mandate to announcement"], ans: "C"},
+  {q: "Client: \"Will our upgraded deals update the lists automatically?\"", opts: ["A. Only for deals already announced", "B. No. Upgraded Projects keep their entries, managed by hand", "C. Yes, from day one", "D. Yes, once the stages are re-mapped"], ans: "B"},
+  {q: "A project type is published and live. How do you change it?", opts: ["A. Check it out, edit, check it in", "B. Create a draft, then publish a new version", "C. Raise a config change with R&D", "D. Edit it in place; live Projects update"], ans: "B"},
+  // Interjection 1
+  {q: "What's the secret ingredient for surviving a compliance workshop?", opts: ["A. Endless coffee and snacks", "B. Perfect audit trails and clear lists", "C. Ignoring the wall crossings", "D. Blaming the legacy system forever"], ans: "B", interjection: true},
+  // Round 3
+  {q: "Conflict Management is \"Always on. Not always alerting.\" What raises a new event?", opts: ["A. An officer re-running the check", "B. Every stage change on the Project", "C. Only new or materially changed data", "D. A nightly re-run of every search"], ans: "C"},
+  {q: "What are the two outcomes when reviewing a match?", opts: ["A. Approved or Rejected", "B. True match or False positive", "C. Conflict or Not in Conflict", "D. Escalate or Clear"], ans: "C"},
+  {q: "An officer marks a match as Conflict. What opens?", opts: ["A. A disclosure letter", "B. A new Case Manager case", "C. A wall-crossing request", "D. Propose Mitigation"], ans: "D"},
+  {q: "How far does conflict detection reach?", opts: ["A. The legal entity on the Project", "B. The officer's own office", "C. Always firm-wide; result visibility can be scoped by office", "D. Whatever the project type sets"], ans: "C"},
+  {q: "Client: \"Can it fuzzy-match our 2,000-name counterparty spreadsheet?\"", opts: ["A. Yes, with bring-your-own-data", "B. Yes, through Entity Catalog", "C. Yes, from Q1 2027", "D. No. Matching is on exact names and identifiers"], ans: "D"},
+  // Round 4
+  {q: "Who actually blocks a trade in a restricted name?", opts: ["A. CCR, at order entry", "B. Pre-clearance, trading and surveillance systems", "C. The control room officer, by hand", "D. Conflict Management"], ans: "B"},
+  {q: "Client: \"Does it plug straight into Salesforce?\"", opts: ["A. Yes, out of the box", "B. Yes, through Entity Catalog", "C. Not yet. Integrations run through the CCR API; note their CRM for Product", "D. Only through DealCloud"], ans: "C"},
+  {q: "When are CCR and Conflict Management GA in sandbox, with Lists and Entity Catalog?", opts: ["A. 2 December", "B. 14 January", "C. 27 January", "D. 16 December"], ans: "D"},
+  // Interjection 2
+  {q: "If the deal team formed a band, what would be their name?", opts: ["A. The Wall Crossers", "B. Restricted List Legends", "C. MNPI Rockstars", "D. Project Employees Unplugged"], ans: "A", interjection: true},
+  {q: "When does the published CCR API reach sandbox?", opts: ["A. 27 January 2027", "B. 24 February 2027", "C. 16 December 2026", "D. 19 January 2027"], ans: "A"},
+  {q: "Mitigations recorded in Conflict Management at release…", opts: ["A. Don't yet trigger Control Room actions automatically", "B. Send a disclosure letter to the client", "C. Automatically update the restricted list", "D. Create a case in Case Manager"], ans: "A"},
+  // Round 5
+  {q: "How is CCR priced?", opts: ["A. Per user", "B. Per list entry", "C. By deal band, not by user", "D. By number of offices"], ans: "C"},
+  {q: "Which new clients kick off first on new CCR, in mid to late January?", opts: ["A. Vanguard, BCI and Pendal Group", "B. U.S. Bank, ANZ and Commerzbank", "C. Chardan, Absa and NatWest", "D. State Street, T. Rowe Price and BNY Mellon"], ans: "A"},
+  // Interjection 3
+  {q: "What's the real MVP of the new CCR upgrade?", opts: ["A. Automated stage-driven lists", "B. Manual overrides that never die", "C. Fuzzy matching in 2027 dreams", "D. Nightly batch jobs from PAD"], ans: "A", interjection: true},
+  {q: "Insider lists export to which standard?", opts: ["A. FINRA Rule 3210", "B. MiFID II Article 16", "C. SEC Rule 204A-1", "D. EU MAR Article 18"], ans: "D"},
+  {q: "In the implementation playbook, who deploys the site from the run-book?", opts: ["A. R&D", "B. CSS", "C. PS", "D. Product"], ans: "B"},
+  {q: "Which of these is NOT one of the five themes clients keep raising?", opts: ["A. High licence cost", "B. Weak audit clarity", "C. Slow, noisy search", "D. Too many clicks"], ans: "A"}
+];
+
+let isHost = false;
+let peer, connections = {}, players = {}, currentQ = -1, myName = "", myConn;
+
+function show(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+
+function becomeHost() {
+  isHost = true;
+  peer = new Peer();
+  peer.on('open', id => {
+    document.getElementById('room-code').textContent = id;
+    const url = window.location.origin + window.location.pathname + '?room=' + id;
+    new QRCode(document.getElementById('qrcode'), { text: url, width: 200, height: 200 });
+    show('host-screen');
+  });
+  peer.on('connection', conn => {
+    connections[conn.peer] = conn;
+    conn.on('data', data => handlePlayerData(conn.peer, data));
+    conn.on('close', () => { delete connections[conn.peer]; delete players[conn.peer]; updatePlayerList(); });
+  });
+}
+
+function showJoin() {
+  document.getElementById('join-form').style.display = 'block';
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('room')) document.getElementById('room-input').value = params.get('room');
+}
+
+function joinRoom() {
+  const room = document.getElementById('room-input').value.trim();
+  myName = document.getElementById('name-input').value.trim() || "Anonymous Insider";
+  if (!room) return alert("Enter room code");
+  peer = new Peer();
+  peer.on('open', () => {
+    myConn = peer.connect(room);
+    myConn.on('open', () => {
+      myConn.send({ type: 'join', name: myName });
+      show('player-screen');
+    });
+    myConn.on('data', handleHostData);
+  });
+}
+
+function handlePlayerData(id, data) {
+  if (data.type === 'join') {
+    players[id] = { name: data.name, score: 0, answered: false };
+    updatePlayerList();
+    document.getElementById('start-btn').disabled = false;
+  }
+  if (data.type === 'answer' && currentQ >= 0) {
+    const correct = data.choice === questions[currentQ].ans;
+    if (correct) players[id].score++;
+    players[id].answered = true;
+    // Broadcast feedback
+    broadcast({ type: 'feedback', correct, choice: data.choice, ans: questions[currentQ].ans });
+    checkAllAnswered();
+  }
+}
+
+function updatePlayerList() {
+  const list = Object.values(players).map(p => p.name).join(', ') || "Waiting for players...";
+  document.getElementById('player-list').textContent = "Players: " + list;
+}
+
+function startQuiz() {
+  currentQ = 0;
+  showQuestion();
+  document.getElementById('start-btn').style.display = 'none';
+  document.getElementById('next-btn').style.display = 'inline-block';
+  document.getElementById('lb-btn').style.display = 'inline-block';
+}
+
+function showQuestion() {
+  if (currentQ >= questions.length) { endQuiz(); return; }
+  const q = questions[currentQ];
+  Object.values(players).forEach(p => p.answered = false);
+  broadcast({ type: 'question', index: currentQ, q: q.q, opts: q.opts, interjection: !!q.interjection, total: questions.length });
+  // Host preview
+  document.getElementById('host-question').style.display = 'block';
+  document.getElementById('host-question').innerHTML = `<h3>Q${currentQ+1}: ${q.q}</h3><p>Correct: ${q.ans}</p>`;
+}
+
+function nextQuestion() {
+  currentQ++;
+  if (currentQ < questions.length) showQuestion();
+  else endQuiz();
+}
+
+function showLeaderboard() {
+  const sorted = Object.values(players).sort((a,b) => b.score - a.score);
+  broadcast({ type: 'leaderboard', board: sorted });
+}
+
+function endQuiz() {
+  broadcast({ type: 'end' });
+  showLeaderboard();
+  alert("Quiz ended! Check the leaderboard.");
+}
+
+function broadcast(msg) {
+  Object.values(connections).forEach(conn => conn.send(msg));
+}
+
+function checkAllAnswered() {
+  const all = Object.values(players).every(p => p.answered);
+  if (all && Object.keys(players).length > 0) {
+    // Auto advance option, but host controls
+  }
+}
+
+// Player side
+function handleHostData(data) {
+  if (data.type === 'question') {
+    document.getElementById('waiting').style.display = 'none';
+    document.getElementById('question-area').style.display = 'block';
+    document.getElementById('player-lb').style.display = 'none';
+    document.getElementById('question-text').textContent = data.q;
+    document.getElementById('q-badge').innerHTML = data.interjection ? '<span class="interjection">🎉 RANDOM INTERJECTION!</span>' : '';
+    document.getElementById('progress-bar').style.width = ((data.index+1)/data.total*100) + '%';
+    const opts = document.getElementById('options');
+    opts.innerHTML = '';
+    data.opts.forEach((opt, i) => {
+      const div = document.createElement('div');
+      div.className = 'option';
+      div.textContent = opt;
+      div.onclick = () => submitAnswer(opt[0], div);
+      opts.appendChild(div);
+    });
+    document.getElementById('feedback').innerHTML = '';
+  }
+  if (data.type === 'feedback') {
+    const opts = document.querySelectorAll('.option');
+    opts.forEach(o => {
+      if (o.textContent.startsWith(data.ans)) o.classList.add('correct');
+      else if (o.textContent.startsWith(data.choice) && !data.correct) o.classList.add('wrong');
+    });
+    const fb = document.getElementById('feedback');
+    if (data.correct) {
+      fb.innerHTML = '<img src="correct.jpg"><h2 style="color:#00ff88">Correct! 🎉</h2>';
+      confetti({ particleCount: 150, spread: 70, origin: { y: 0.6 } });
+    } else {
+      fb.innerHTML = '<img src="wrong.jpg"><h2 style="color:#ff3366">Not quite...</h2>';
+    }
+  }
+  if (data.type === 'leaderboard') {
+    showPlayerLeaderboard(data.board);
+  }
+  if (data.type === 'end') {
+    document.getElementById('question-area').innerHTML = '<h2 style="text-align:center">Quiz Complete!</h2>';
+  }
+}
+
+function submitAnswer(choice, el) {
+  if (myConn) myConn.send({ type: 'answer', choice, name: myName });
+  document.querySelectorAll('.option').forEach(o => o.style.pointerEvents = 'none');
+  el.classList.add('selected');
+}
+
+function showPlayerLeaderboard(board) {
+  document.getElementById('question-area').style.display = 'none';
+  const lb = document.getElementById('player-lb');
+  lb.style.display = 'block';
+  let html = '<div class="leaderboard"><h2 style="text-align:center">Leaderboard</h2>';
+  board.forEach((p, i) => {
+    const title = getRankTitle(i, board.length);
+    html += `<div class="leaderboard-item"><span>${i+1}. ${p.name}</span><span>${p.score} pts <div class="rank-title">${title}</div></span></div>`;
+  });
+  html += '</div>';
+  lb.innerHTML = html;
+  if (board[0] && board[0].name === myName) confetti({ particleCount: 200, spread: 100 });
+}
+
+function getRankTitle(rank, total) {
+  if (rank === 0) return "The Compliance Overlord 👑 – Lists bow to you";
+  if (rank === 1) return "Almost Above the Wall 📈 – So close!";
+  if (rank === total - 1) return "Still on the Watch List 👀 – Time for more training?";
+  if (rank < total / 3) return "Solid Project Employee – Audit trail approved";
+  if (rank < 2 * total / 3) return "Keeping the side designation clean";
+  return "Manual override specialist ✋ – You've got this";
+}
+
+// Auto-join if room in URL
+window.onload = () => {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('room')) showJoin();
+};
+</script>
+</body>
+</html>
