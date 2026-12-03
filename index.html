@@ -81,7 +81,9 @@ h1 { text-align: center; font-size: 2.8rem; background: linear-gradient(90deg, v
 .question-text { font-size: 1.4rem; margin: 20px 0; line-height: 1.4; text-align: center; }
 .progress { height: 6px; background: rgba(255,255,255,0.2); border-radius: 3px; margin: 10px 0; overflow: hidden; }
 .progress-bar { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent2)); width: 0%; transition: width 0.4s; }
-.interjection { background: linear-gradient(90deg, #ff00aa, #00f0ff); color: white; padding: 8px 16px; border-radius: 20px; display: inline-block; font-weight: bold; margin-bottom: 10px; }
+.final-standings { text-align: center; padding: 40px 20px; animation: fadeIn 0.8s; }
+.final-standings h1 { font-size: 3.5rem; margin-bottom: 10px; }
+.mute-btn { position: fixed; top: 15px; right: 15px; z-index: 1000; background: rgba(0,0,0,0.6); border: 2px solid var(--accent); color: white; border-radius: 50%; width: 50px; height: 50px; font-size: 1.4rem; cursor: pointer; }
 @media (max-width: 600px) {
   .options { grid-template-columns: 1fr; }
   h1 { font-size: 2rem; }
@@ -89,6 +91,7 @@ h1 { text-align: center; font-size: 2.8rem; background: linear-gradient(90deg, v
 </style>
 </head>
 <body>
+<button class="mute-btn" id="mute-btn" onclick="toggleMute()" title="Toggle theme tune">🔊</button>
 <div class="container">
   <img src="logo.jpg" alt="CCR Quiz" class="logo">
   <h1>CCR Enablement Quiz</h1>
@@ -116,9 +119,9 @@ h1 { text-align: center; font-size: 2.8rem; background: linear-gradient(90deg, v
       <div id="qrcode"></div>
       <p>Share the QR or link so friends can join from any device!</p>
       <div class="player-list" id="player-list">Waiting for players...</div>
+      <div id="host-leaderboard" class="leaderboard" style="display:none; text-align:left; margin-top:15px;"></div>
       <button class="btn" id="start-btn" onclick="startQuiz()" disabled>Start Quiz</button>
-      <button class="btn secondary" id="next-btn" onclick="nextQuestion()" style="display:none;">Next Question</button>
-      <button class="btn" id="lb-btn" onclick="showLeaderboard()" style="display:none;">Show Leaderboard</button>
+      <button class="btn secondary" id="next-btn" onclick="handleNext()" style="display:none;">Reveal Answer</button>
       <button class="btn danger" onclick="endQuiz()">End Quiz</button>
     </div>
     <div id="host-question" style="display:none;"></div>
@@ -197,6 +200,7 @@ function becomeHost() {
     const url = window.location.origin + window.location.pathname + '?room=' + id;
     new QRCode(document.getElementById('qrcode'), { text: url, width: 200, height: 200 });
     show('host-screen');
+    setTimeout(startTheme, 300);
   });
   peer.on('connection', conn => {
     connections[conn.peer] = conn;
@@ -221,6 +225,7 @@ function joinRoom() {
     myConn.on('open', () => {
       myConn.send({ type: 'join', name: myName });
       show('player-screen');
+      setTimeout(startTheme, 500);
     });
     myConn.on('data', handleHostData);
   });
@@ -236,50 +241,111 @@ function handlePlayerData(id, data) {
     const correct = data.choice === questions[currentQ].ans;
     if (correct) players[id].score++;
     players[id].answered = true;
+    updateHostLeaderboard();
     // Broadcast feedback
     broadcast({ type: 'feedback', correct, choice: data.choice, ans: questions[currentQ].ans });
     checkAllAnswered();
   }
 }
 
+let answerRevealed = false;
+
+function updateHostLeaderboard() {
+  const lb = document.getElementById('host-leaderboard');
+  if (!lb) return;
+  const sorted = Object.values(players).sort((a,b) => b.score - a.score);
+  if (sorted.length === 0) {
+    lb.style.display = 'none';
+    return;
+  }
+  lb.style.display = 'block';
+  let html = '<h3 style="text-align:center; margin-bottom:10px;">Live Leaderboard</h3>';
+  sorted.forEach((p, i) => {
+    const title = getRankTitle(i, sorted.length);
+    html += `<div class="leaderboard-item"><span>${i+1}. ${p.name}</span><span>${p.score} pts<div class="rank-title">${title}</div></span></div>`;
+  });
+  lb.innerHTML = html;
+}
+
 function updatePlayerList() {
   const list = Object.values(players).map(p => p.name).join(', ') || "Waiting for players...";
   document.getElementById('player-list').textContent = "Players: " + list;
+  updateHostLeaderboard();
 }
 
 function startQuiz() {
   currentQ = 0;
+  answerRevealed = false;
   showQuestion();
   document.getElementById('start-btn').style.display = 'none';
   document.getElementById('next-btn').style.display = 'inline-block';
-  document.getElementById('lb-btn').style.display = 'inline-block';
+  document.getElementById('next-btn').textContent = 'Reveal Answer';
+  startTheme();
 }
 
 function showQuestion() {
   if (currentQ >= questions.length) { endQuiz(); return; }
   const q = questions[currentQ];
+  answerRevealed = false;
   Object.values(players).forEach(p => p.answered = false);
   broadcast({ type: 'question', index: currentQ, q: q.q, opts: q.opts, interjection: !!q.interjection, total: questions.length });
-  // Host preview
+  // Host sees question WITHOUT answer
+  let optsHtml = q.opts.map(opt => `<div class="option" style="cursor:default; margin:8px 0;">${opt}</div>`).join('');
   document.getElementById('host-question').style.display = 'block';
-  document.getElementById('host-question').innerHTML = `<h3>Q${currentQ+1}: ${q.q}</h3><p>Correct: ${q.ans}</p>`;
+  document.getElementById('host-question').innerHTML = `
+    <div class="question-text" style="font-size:1.3rem;">Q${currentQ+1}/${questions.length}: ${q.q}</div>
+    <div style="max-width:600px; margin:0 auto;">${optsHtml}</div>
+    <p id="host-answer-reveal" style="display:none; text-align:center; font-size:1.4rem; color:#00ff88; margin-top:15px; font-weight:bold;"></p>
+  `;
+  document.getElementById('next-btn').textContent = 'Reveal Answer';
+  updateHostLeaderboard();
 }
 
-function nextQuestion() {
-  currentQ++;
-  if (currentQ < questions.length) showQuestion();
-  else endQuiz();
-}
-
-function showLeaderboard() {
-  const sorted = Object.values(players).sort((a,b) => b.score - a.score);
-  broadcast({ type: 'leaderboard', board: sorted });
+function handleNext() {
+  if (!answerRevealed) {
+    // Reveal the answer
+    const q = questions[currentQ];
+    const reveal = document.getElementById('host-answer-reveal');
+    if (reveal) {
+      reveal.style.display = 'block';
+      reveal.textContent = '✓ Correct answer: ' + q.ans;
+    }
+    // Highlight on host options
+    document.querySelectorAll('#host-question .option').forEach(el => {
+      if (el.textContent.startsWith(q.ans)) el.classList.add('correct');
+    });
+    answerRevealed = true;
+    document.getElementById('next-btn').textContent = 'Next Question';
+    // Also tell players the answer is revealed (they already see their own feedback)
+    broadcast({ type: 'reveal', ans: q.ans });
+  } else {
+    // Advance
+    currentQ++;
+    if (currentQ < questions.length) showQuestion();
+    else endQuiz();
+  }
 }
 
 function endQuiz() {
-  broadcast({ type: 'end' });
-  showLeaderboard();
-  alert("Quiz ended! Check the leaderboard.");
+  const sorted = Object.values(players).sort((a,b) => b.score - a.score);
+  broadcast({ type: 'end', board: sorted });
+  // Big host standings
+  const hostScreen = document.getElementById('host-screen');
+  let html = `<div class="final-standings">
+    <h1>🏆 FINAL STANDINGS 🏆</h1>
+    <p style="font-size:1.4rem; margin-bottom:20px;">That's a wrap on the CCR Enablement Quiz!</p>`;
+  if (sorted.length > 0) {
+    html += `<div class="winner">👑 ${sorted[0].name} takes the crown with ${sorted[0].score} points!</div>`;
+  }
+  html += '<div class="leaderboard" style="max-width:500px; margin:20px auto;">';
+  sorted.forEach((p, i) => {
+    const title = getRankTitle(i, sorted.length);
+    html += `<div class="leaderboard-item"><span>${i+1}. ${p.name}</span><span>${p.score} pts<div class="rank-title">${title}</div></span></div>`;
+  });
+  html += '</div><button class="btn" onclick="location.reload()">Host Again</button></div>';
+  hostScreen.innerHTML = html;
+  confetti({ particleCount: 300, spread: 160, origin: { y: 0.4 } });
+  setTimeout(() => confetti({ particleCount: 200, spread: 100, origin: { y: 0.6 } }), 600);
 }
 
 function broadcast(msg) {
@@ -331,7 +397,22 @@ function handleHostData(data) {
     showPlayerLeaderboard(data.board);
   }
   if (data.type === 'end') {
-    document.getElementById('question-area').innerHTML = '<h2 style="text-align:center">Quiz Complete!</h2>';
+    const board = data.board || [];
+    const area = document.getElementById('player-screen');
+    let html = `<div class="final-standings">
+      <h1>🏆 FINAL STANDINGS 🏆</h1>
+      <p style="font-size:1.3rem; margin-bottom:15px;">Quiz complete!</p>`;
+    if (board.length > 0) {
+      html += `<div class="winner">👑 ${board[0].name} is the Compliance Champion!</div>`;
+    }
+    html += '<div class="leaderboard" style="max-width:480px; margin:15px auto;">';
+    board.forEach((p, i) => {
+      const title = getRankTitle(i, board.length);
+      html += `<div class="leaderboard-item"><span>${i+1}. ${p.name}</span><span>${p.score} pts<div class="rank-title">${title}</div></span></div>`;
+    });
+    html += '</div></div>';
+    area.innerHTML = html;
+    confetti({ particleCount: 250, spread: 140, origin: { y: 0.5 } });
   }
 }
 
@@ -362,6 +443,52 @@ function getRankTitle(rank, total) {
   if (rank < total / 3) return "Solid Project Employee – Audit trail approved";
   if (rank < 2 * total / 3) return "Keeping the side designation clean";
   return "Manual override specialist ✋ – You've got this";
+}
+
+// Funky theme tune (Web Audio synthesized)
+let audioCtx, muted = false, themeInterval;
+function startTheme() {
+  if (audioCtx) return;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  playFunkyLoop();
+  themeInterval = setInterval(playFunkyLoop, 4000); // loop every 4s
+}
+function playFunkyLoop() {
+  if (muted || !audioCtx) return;
+  const now = audioCtx.currentTime;
+  // Funky bassline
+  const notes = [110, 146.83, 164.81, 196, 164.81, 146.83]; // A2, D3, E3, G3...
+  notes.forEach((freq, i) => {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(freq, now + i * 0.4);
+    gain.gain.setValueAtTime(0.12, now + i * 0.4);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.4 + 0.35);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now + i * 0.4);
+    osc.stop(now + i * 0.4 + 0.35);
+  });
+  // Simple kick
+  for (let k = 0; k < 4; k++) {
+    const kick = audioCtx.createOscillator();
+    const kg = audioCtx.createGain();
+    kick.frequency.setValueAtTime(150, now + k);
+    kick.frequency.exponentialRampToValueAtTime(40, now + k + 0.1);
+    kg.gain.setValueAtTime(0.3, now + k);
+    kg.gain.exponentialRampToValueAtTime(0.001, now + k + 0.2);
+    kick.connect(kg);
+    kg.connect(audioCtx.destination);
+    kick.start(now + k);
+    kick.stop(now + k + 0.2);
+  }
+}
+function toggleMute() {
+  muted = !muted;
+  document.getElementById('mute-btn').textContent = muted ? '🔇' : '🔊';
+  if (!muted && audioCtx) audioCtx.resume();
 }
 
 // Auto-join if room in URL
